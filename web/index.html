@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Modul PostgreSQL: PL/pgSQL, Indexing & Optimasi Query</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Top Bar -->
+    <header class="mobile-header">
+      <button id="menuToggle" class="icon-btn" aria-label="Buka Daftar Isi">☰</button>
+      <span class="mobile-title">Modul PostgreSQL &amp; UAS</span>
+      <button id="themeToggleMobile" class="icon-btn" aria-label="Ganti Tema">◐</button>
+    </header>
+
+    <!-- Left Sidebar (TOC & Search) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-badge">PGSQL 15+</span>
+          <div>
+            <h1>Basis Data Lanjut</h1>
+            <p>PL/pgSQL • Indexing • Optimasi</p>
+          </div>
+        </div>
+        <button id="themeToggle" class="icon-btn" title="Ganti Tema Terang/Gelap" aria-label="Ganti Tema">◐</button>
+      </div>
+
+      <div class="search-box">
+        <input id="searchInput" type="search" placeholder="Cari bab atau kata kunci..." autocomplete="off" />
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span>Progres Belajar</span>
+          <span id="progressText">0 / 12 selesai</span>
+        </div>
+        <div class="progress-bar">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <nav id="tocNav" class="toc-nav" aria-label="Daftar Isi Modul"></nav>
+    </aside>
+
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+    <!-- Main Content Area -->
+    <main class="main-area">
+      <div class="content-layout">
+        <article id="articleRoot" class="markdown-body">
+          <p class="loading-text">Memuat materi...</p>
+        </article>
+
+        <!-- Right On-This-Page Sub-TOC -->
+        <aside class="page-toc-wrap" aria-label="Daftar Sub-Bab">
+          <div class="page-toc-sticky">
+            <div class="page-toc-title">Di Halaman Ini</div>
+            <ul id="pageTocList" class="page-toc-list"></ul>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="chapter-footer">
+        <button id="markDoneBtn" class="done-btn" type="button">
+          ✓ Tandai Bab Ini Selesai
+        </button>
+        <div class="pager-buttons">
+          <button id="prevBtn" class="pager-btn" type="button">← Sebelumnya</button>
+          <button id="nextBtn" class="pager-btn pager-btn-primary" type="button">Berikutnya →</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Bundle offline agar tetap jalan meskipun dibuka lewat file:// -->
+  <script src="bundle.js"></script>
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+[
+  {
+    "group": "Bagian I — Fondasi & Setup Lab",
+    "items": [
+      {
+        "id": "00-persiapan-lab-dan-skema",
+        "num": "00",
+        "title": "Persiapan Lab & Peta Skema Terpadu",
+        "file": "../docs/00-persiapan-lab-dan-skema.md"
+      }
+    ]
+  },
+  {
+    "group": "Bagian II — Pemrograman PL/pgSQL",
+    "items": [
+      {
+        "id": "01-plpgsql-dasar-blok-dan-kontrol",
+        "num": "01",
+        "title": "PL/pgSQL Dasar: Blok, Variabel & Kontrol",
+        "file": "../docs/01-plpgsql-dasar-blok-dan-kontrol.md"
+      },
+      {
+        "id": "02-plpgsql-komposit-cursor-exception",
+        "num": "02",
+        "title": "Tipe Komposit, Cursor & Exception",
+        "file": "../docs/02-plpgsql-komposit-cursor-exception.md"
+      },
+      {
+        "id": "03-plpgsql-stored-procedure",
+        "num": "03",
+        "title": "Stored Procedure, Transaksi & Security",
+        "file": "../docs/03-plpgsql-stored-procedure.md"
+      },
+      {
+        "id": "04-plpgsql-function-dan-volatilitas",
+        "num": "04",
+        "title": "Function & Volatilitas (IMMUTABLE/STABLE)",
+        "file": "../docs/04-plpgsql-function-dan-volatilitas.md"
+      },
+      {
+        "id": "05-plpgsql-database-trigger",
+        "num": "05",
+        "title": "Database Trigger & Transition Tables",
+        "file": "../docs/05-plpgsql-database-trigger.md"
+      }
+    ]
+  },
+  {
+    "group": "Bagian III — Optimizer & Indexing",
+    "items": [
+      {
+        "id": "06-cara-kerja-optimizer-dan-explain",
+        "num": "06",
+        "title": "Optimizer & Membaca EXPLAIN (ANALYZE, BUFFERS)",
+        "file": "../docs/06-cara-kerja-optimizer-dan-explain.md"
+      },
+      {
+        "id": "07-jenis-dan-strategi-index-postgresql",
+        "num": "07",
+        "title": "Jenis & Strategi Index PostgreSQL",
+        "file": "../docs/07-jenis-dan-strategi-index-postgresql.md"
+      }
+    ]
+  },
+  {
+    "group": "Bagian IV — Optimasi Query & Studi Kasus",
+    "items": [
+      {
+        "id": "08-query-rewriting-sargable-dan-pagination",
+        "num": "08",
+        "title": "Query Rewriting: SARGable & Pagination",
+        "file": "../docs/08-query-rewriting-sargable-dan-pagination.md"
+      },
+      {
+        "id": "09-statistik-join-sort-dan-maintenance",
+        "num": "09",
+        "title": "Statistik, JOIN, Sort, Maintenance & N+1",
+        "file": "../docs/09-statistik-join-sort-dan-maintenance.md"
+      },
+      {
+        "id": "10-studi-kasus-diagnosis-dan-perbaikan",
+        "num": "10",
+        "title": "12 Studi Kasus: Diagnosa → Perbaikan",
+        "file": "../docs/10-studi-kasus-diagnosis-dan-perbaikan.md"
+      }
+    ]
+  },
+  {
+    "group": "Bagian V — Persiapan UAS Tulis Tangan",
+    "items": [
+      {
+        "id": "11-panduan-dan-bank-soal-uas",
+        "num": "11",
+        "title": "Panduan & 20+ Bank Soal UAS Tulis Tangan",
+        "file": "../docs/11-panduan-dan-bank-soal-uas.md"
+      }
+    ]
+  }
+]
