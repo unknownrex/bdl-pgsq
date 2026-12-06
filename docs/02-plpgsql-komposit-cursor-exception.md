@@ -1,25 +1,23 @@
 # Bab 2 — Tipe Komposit, Cursor Eksplisit, dan Exception Handling
 
-Di Bab 1 kita memakai `FOR ... IN SELECT` yang nyaman untuk iterasi biasa. Pada bab ini kita mempelajari tiga senjata penting PL/pgSQL berikutnya:
-1. **Tipe Data Komposit (`CREATE TYPE`)** untuk membungkus beberapa kolom menjadi satu struktur data.
-2. **Cursor Eksplisit (`OPEN → FETCH → CLOSE`)** untuk mengontrol pembacaan baris satu per satu secara manual.
-3. **Exception Handling & Diagnostic** untuk menangkap error bawaan maupun membuat error bisnis sendiri (`SQLSTATE` kustom).
+Di Bab 1 kita sudah memakai `FOR r IN SELECT ... LOOP` yang mudah untuk meloop hasil query. Pada bab ini kita membedah tiga konsep inti PL/pgSQL berikutnya secara mendalam—bukan hanya sintaksnya, tetapi **untuk apa, cara membuatnya, dan cara kerjanya di balik layar**:
+1. **Tipe Data Komposit (`CREATE TYPE`)**
+2. **Cursor Eksplisit (`DECLARE → OPEN → FETCH → CLOSE`)**
+3. **Exception Handling & Diagnostic (`SQLSTATE`, `GET STACKED DIAGNOSTICS`)**
 
 ---
 
-## 1. Tipe Data Komposit (`%TYPE`, `%ROWTYPE`, `CREATE TYPE`)
+## 1. Tipe Data Komposit (`CREATE TYPE`)
 
-Ada tiga cara membuat variabel bertipe struktur di PostgreSQL:
+### Untuk Apa?
+Bayangkan kamu ingin menyimpan satu paket data hasil ringkasan studi mahasiswa: `(nrp, total_sks, ipk)`. Kalau cuma 1 variabel kamu butuh `v_nrp`, `v_total_sks`, `v_ipk` secara terpisah. Dengan **Composite Type**, ketiga field itu dibungkus menjadi **satu tipe data baru** (mirip `struct` di C atau `class` sederhana tanpa method) yang bisa dipakai ulang sebagai tipe variabel maupun tipe kembalian `FUNCTION`.
 
-| Cara | Bentuk | Kapan Dipakai? |
-| :--- | :--- | :--- |
-| **`tabel%ROWTYPE`** | Ikut struktur 1 tabel penuh | Saat menarik 1 baris utuh dari tabel (`SELECT * INTO r_mhs FROM mahasiswa ...`) |
-| **`RECORD`** | Struktur bebas mengikuti hasil query | Untuk penampung sementara di dalam `LOOP` / `SELECT INTO` |
-| **`CREATE TYPE`** | Tipe komposit permanen buatan kita | Saat ingin tipe terstruktur yang konsisten dipakai ulang di banyak blok, fungsi, atau sebagai tipe kembalian |
+### Cara Membuat & Cara Pakai
 
-Pada `00_init_schema.sql`, tipe komposit berikut sudah dibuat (jika belum ada, buat dengan `CREATE TYPE`):
-
+**1. Membuat tipe komposit (sebagai objek permanen di schema):**
 ```sql
+-- Di database bdl_uas_lab, tipe ini sudah dibuat oleh 00_init_schema.sql.
+-- Blok DO ini mengecek dulu agar tidak error jika tipe sudah ada.
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -36,25 +34,89 @@ BEGIN
 END $$;
 ```
 
-Kamu bisa langsung mendeklarasikan variabel bertipe `rekap_studi` di blok PL/pgSQL dan mengisi propertinya satu per satu (`v_out.nrp := ...;`).
+**2. Cara memakai di dalam PL/pgSQL:**
+- Deklarasikan variabel bertipe komposit tersebut: `v_out rekap_studi;`
+- Isi field-nya memakai tanda titik: `v_out.nrp := '23001';`
+- Baca field-nya memakai tanda titik: `RAISE NOTICE '%', v_out.ipk;`
+
+### Bedanya `%ROWTYPE`, `RECORD`, dan `CREATE TYPE`?
+- **`tabel%ROWTYPE`**: Terikat pada **tabel yang sudah ada** (tidak bisa menambah/mengurangi kolom).
+- **`RECORD`**: Fleksibel di dalam satu blok, tapi **tidak bisa** dipakai sebagai tipe kembalian spesifik seperti `RETURNS rekap_studi`.
+- **`CREATE TYPE`**: Struktur buatan sendiri yang permanen di database dan bisa dipakai lintas fungsi/blok.
 
 ---
 
 ## 2. Cursor Eksplisit (`DECLARE → OPEN → FETCH → CLOSE`)
 
-Sebenarnya `FOR r IN SELECT ... LOOP` di Bab 1 sudah menggunakan cursor secara **implisit** (PostgreSQL otomatis membuka, mengambil baris, dan menutupnya). Lalu kapan kita memakai **Cursor Eksplisit**?
-- Saat ingin mengecek apakah baris pertama **kosong atau tidak** sebelum masuk loop (misalnya melempar exception jika kosong).
-- Saat ingin memisahkan deklarasi query di `DECLARE` dengan parameter berbeda saat `OPEN`.
-- Saat memproses dataset raksasa bertahap (`FETCH 100 FROM ...`) agar tidak menumpuk di memori sekaligus.
+### Untuk Apa Cursor Itu?
+Saat kamu menjalankan query `SELECT`, database mengembalikan sekumpulan baris sekaligus (*result set*). **Cursor** adalah **"penunjuk baris" (*pointer*)** yang memungkinkan program PL/pgSQL **menelusuri hasil query tersebut secara manual, satu baris per langkah**, sambil membawa status apakah masih ada baris berikutnya atau sudah habis.
 
-### Pola Dasar `REFCURSOR` vs Parameterized `CURSOR`
+**Kapan butuh Cursor Eksplisit (padahal ada `FOR r IN SELECT`)?**
+1. Saat kamu ingin **mengecek baris pertama lebih dulu** (`FETCH` 1x di awal): jika kosong langsung lempar error khusus, jika ada lanjutkan loop.
+2. Saat kamu ingin **mendeklarasikan query sekali** di `DECLARE` dengan parameter (`CURSOR(p_nrp text)`), lalu membukanya dengan nilai parameter berbeda.
+3. Saat memproses data jutaan baris secara bertahap (ambil beberapa baris, proses, ambil lagi) agar RAM tidak langsung penuh.
+
+> **WARNING (Kapan JANGAN Pakai Cursor):** Jangan memakai cursor untuk menjumlahkan angka atau meng-update tabel satu per satu jika pekerjaan itu bisa dilakukan oleh **1 query Set-Based** (`SELECT SUM(...)` atau `UPDATE ... FROM`). Cursor memproses **baris demi baris (*row-by-row*)** yang jauh lebih lambat dibanding set-based SQL!
+
+### Anatomi Sintaks & Cara Membuat Cursor
+
+Ada dua gaya penulisan cursor di PostgreSQL:
+
+#### Gaya 1: Bound Cursor (Query langsung ditulis di `DECLARE`) — *Paling umum*
+```text
+DECLARE
+    nama_cursor CURSOR [(param1 tipe1, ...)] FOR
+        SELECT ... WHERE kolom = param1;
+BEGIN
+    OPEN nama_cursor [(nilai_param1, ...)];   -- 1. Jalankan query & posisikan pointer
+    LOOP
+        FETCH nama_cursor INTO var1, var2;    -- 2. Tarik 1 baris ke variabel
+        EXIT WHEN NOT FOUND;                  -- 3. Berhenti jika baris habis
+        -- ... proses var1, var2 ...
+    END LOOP;
+    CLOSE nama_cursor;                        -- 4. Bebaskan memori cursor
+END;
+```
+
+#### Gaya 2: `REFCURSOR` (Cursor bebas — query ditulis saat `OPEN`)
+```text
+DECLARE
+    c_data REFCURSOR;
+BEGIN
+    OPEN c_data FOR SELECT ...;               -- Query ditentukan saat OPEN
+    FETCH c_data INTO ...;
+    CLOSE c_data;
+END;
+```
+
+### Cara Kerja di Balik Layar (Langkah demi Langkah)
+
+Bayangkan query mengembalikan 4 baris mata kuliah milik NRP `'23001'`:
+
+```text
+  [Sebelum Baris 1]  <── Posisi pointer tepat setelah OPEN c_nilai('23001')
+         │
+         ├── FETCH #1 ──► Ambil Baris 1 (MK0102), FOUND = true, pointer maju
+         ├── FETCH #2 ──► Ambil Baris 2 (MK0103), FOUND = true, pointer maju
+         ├── FETCH #3 ──► Ambil Baris 3 (MK0104), FOUND = true, pointer maju
+         ├── FETCH #4 ──► Ambil Baris 4 (MK101),  FOUND = true, pointer maju
+         └── FETCH #5 ──► Baris habis! NOT FOUND = true -> EXIT LOOP!
+```
+
+1. **`OPEN`**: PostgreSQL mengeksekusi query cursor (atau menyiapkan rencana eksekusinya) dan menaruh pointer **tepat sebelum baris pertama** (belum ada data yang masuk ke variabel!).
+2. **`FETCH ... INTO ...`**: Menarik **1 baris** pada posisi saat ini ke variabel tujuan, lalu memajukan pointer ke baris berikutnya.
+   - Jika berhasil mendapat baris: variabel sistem `FOUND` bernilai `true` (`NOT FOUND` bernilai `false`).
+   - Jika baris sudah habis: `FOUND` bernilai `false` (`NOT FOUND` bernilai `true`) → inilah sinyal untuk keluar dengan `EXIT WHEN NOT FOUND;`.
+3. **`CLOSE`**: Menutup cursor dan melepas memori kerja di server. *(Di PostgreSQL, cursor otomatis tertutup saat transaksi berakhir, tapi menutupnya secara eksplisit adalah praktik wajib yang rapi.)*
+
+### Contoh Lengkap + Bedah Query + Expected Output
 
 ```sql
 SET search_path TO kampus, public;
 
--- Contoh: Parameterized Cursor
 DO $$
 DECLARE
+    -- Parameterized Cursor: query dikunci di DECLARE, nilai p_nrp dikirim saat OPEN
     c_nilai CURSOR (p_nrp text) FOR
         SELECT mk.kode_mk, mk.nama_mk, mk.sks, n.nilai_angka
         FROM krs k
@@ -71,29 +133,58 @@ DECLARE
     v_nilai numeric(5,2);
     v_total int := 0;
 BEGIN
-    OPEN c_nilai('23001'); -- Buka cursor dengan argumen NRP
+    OPEN c_nilai('23001');
     LOOP
         FETCH c_nilai INTO v_kode, v_nama, v_sks, v_nilai;
-        EXIT WHEN NOT FOUND; -- Keluar jika baris sudah habis
+        EXIT WHEN NOT FOUND;
 
         v_total := v_total + v_sks;
         RAISE NOTICE '[%] % | SKS=% | Nilai=%', v_kode, v_nama, v_sks, v_nilai;
     END LOOP;
-    CLOSE c_nilai; -- Selalu tutup cursor setelah selesai
+    CLOSE c_nilai;
 
     RAISE NOTICE 'Total SKS NRP 23001 = %', v_total;
 END $$;
 ```
 
-> **Catatan Performa (Anti-Pattern Cursor):** Jangan memakai cursor untuk menjumlahkan atau meng-update baris satu per satu jika pekerjaan itu bisa diselesaikan dengan satu query `SUM()` atau `UPDATE ... FROM`. Cursor memaksa eksekusi berjalan **baris demi baris (*row-by-row*)**, yang jauh lebih lambat dibanding **set-based SQL**!
+**Bedah Query di dalam Cursor:**
+- `FROM krs k JOIN kelas_kuliah kk ON kk.id_kelas = k.id_kelas`: Menghubungkan KRS mahasiswa ke tabel kelas untuk tahu kelas itu mengajarkan `kode_mk` apa.
+- `JOIN mata_kuliah mk ON mk.kode_mk = kk.kode_mk`: Dari `kode_mk`, kita mengambil `nama_mk` dan `sks`.
+- `JOIN nilai n ON n.id_krs = k.id_krs`: Mengambil angka nilai berdasarkan `id_krs`.
+- `FETCH c_nilai INTO v_kode, v_nama, v_sks, v_nilai;`: **Urutan dan jumlah variabel setelah `INTO` harus persis sama** dengan urutan kolom di `SELECT` (`kode_mk, nama_mk, sks, nilai_angka`).
+
+**Expected Output:**
+```text
+NOTICE:  [MK0102] Pemrograman PL/pgSQL | SKS=2 | Nilai=74.00
+NOTICE:  [MK0103] Mata Kuliah 103 | SKS=3 | Nilai=50.00
+NOTICE:  [MK0104] Mata Kuliah 104 | SKS=4 | Nilai=87.00
+NOTICE:  [MK101] Pemrograman Basis Data | SKS=3 | Nilai=98.00
+NOTICE:  Total SKS NRP 23001 = 12
+DO
+```
 
 ---
 
 ## 3. Exception Handling Mendalam
 
-Ketika sebuah perintah gagal di dalam blok `BEGIN`, PostgreSQL membatalkan seluruh perubahan di blok `BEGIN` tersebut (melalui mekanisme *savepoint* internal) lalu melompat ke bagian `EXCEPTION`.
+### Untuk Apa & Cara Kerjanya
+Saat sebuah baris perintah di dalam blok `BEGIN` memicu error, PostgreSQL:
+1. **Menghentikan eksekusi** sisa baris di blok `BEGIN` tersebut.
+2. **Membatalkan (*rollback*)** perubahan DML apa pun yang sempat dilakukan di dalam blok `BEGIN` itu saja (menggunakan mekanisme *subtransaction/savepoint* internal).
+3. Melompat mencari kondisi `WHEN ... THEN` yang cocok di bagian **`EXCEPTION`**.
 
-### A. Menangkap Error Bawaan (`no_data_found`, `foreign_key_violation`)
+### A. Daftar Exception Bawaan yang Sering Dipakai
+
+| Nama Kondisi | Kode `SQLSTATE` | Kapan Terjadi? |
+| :--- | :---: | :--- |
+| `no_data_found` | `P0002` | `SELECT ... INTO STRICT` menghasilkan 0 baris. |
+| `too_many_rows` | `P0003` | `SELECT ... INTO STRICT` menghasilkan >1 baris. |
+| `unique_violation` | `23505` | `INSERT`/`UPDATE` melanggar `PRIMARY KEY` atau `UNIQUE`. |
+| `foreign_key_violation` | `23503` | `INSERT`/`UPDATE` merujuk nilai induk yang tidak ada (atau `DELETE` induk yang masih dipakai). |
+| `division_by_zero` | `22012` | Pembagian dengan angka `0`. |
+| `OTHERS` | *(semua)* | Menangkap error lain apa pun (taruh paling bawah sebagai jaring pengaman). |
+
+### B. `INTO STRICT` vs `no_data_found`
 
 ```sql
 DO $$
@@ -112,11 +203,17 @@ EXCEPTION
 END $$;
 ```
 
-> **Jebakan Klasik:** Pada PostgreSQL, `SELECT * INTO r_mhs` **tanpa `STRICT`** **TIDAK** memicu `no_data_found` bila hasilnya kosong (hanya mengisi `r_mhs` dengan `NULL` dan `FOUND = false`). Wajib tambahkan **`INTO STRICT`** jika ingin `no_data_found` terpicu!
+> **Jebakan Klasik:** Jika kamu menulis `SELECT * INTO r_mhs` **tanpa `STRICT`**, saat NRP `'99999'` tidak ada, `no_data_found` **TIDAK akan pernah terpanggil**! Program tetap lanjut ke `RAISE NOTICE` dan mencetak `Nama mahasiswa: <NULL>`.
 
-### B. Mengambil Detail Error (`GET STACKED DIAGNOSTICS`) & Logging
+**Expected Output:**
+```text
+NOTICE:  Validasi gagal: NRP 99999 tidak ditemukan.
+DO
+```
 
-Saat mengimpor data dan terkena `foreign_key_violation` (`23503`) atau `unique_violation` (`23505`), kita bisa mencatat kode dan pesan error ke tabel `error_log` agar tim data bisa memeriksanya.
+### C. Mencatat Detail Error (`GET STACKED DIAGNOSTICS`)
+
+Saat error tertangkap di blok `EXCEPTION`, PostgreSQL menyediakan perintah `GET STACKED DIAGNOSTICS` untuk mengekstrak kode error (`RETURNED_SQLSTATE`), pesan utama (`MESSAGE_TEXT`), dan detail penyebab (`PG_EXCEPTION_DETAIL`) agar bisa disimpan ke tabel `error_log`.
 
 ```sql
 DO $$
@@ -125,7 +222,7 @@ DECLARE
     v_msg    text;
     v_detail text;
 BEGIN
-    -- Sengaja insert nilai untuk id_krs yang tidak ada -> memicu FK violation (23503)
+    -- Sengaja insert ke id_krs yang tidak ada -> memicu FK violation (23503)
     INSERT INTO nilai(id_krs, nilai_angka, status)
     VALUES (999999999, 80, true);
 EXCEPTION
@@ -141,12 +238,28 @@ EXCEPTION
         RAISE NOTICE 'Error dicatat ke error_log | state=% | msg=%', v_state, v_msg;
 END $$;
 
-SELECT * FROM error_log ORDER BY id DESC LIMIT 3;
+SELECT err_state, err_msg FROM error_log ORDER BY id DESC LIMIT 1;
 ```
 
-### C. Exception Kustom (`SQLSTATE` Buatan Sendiri)
+**Expected Output:**
+```text
+NOTICE:  Error dicatat ke error_log | state=23503 | msg=insert or update on table "nilai" violates foreign key constraint "nilai_id_krs_fkey"
+DO
+ err_state |                                      err_msg
+-----------+------------------------------------------------------------------------------------
+     23503 | insert or update on table "nilai" violates foreign key constraint "nilai_id_krs_fkey"
+```
 
-Untuk aturan bisnis aplikasi (misalnya *"mahasiswa belum punya nilai"* atau *"prodi tidak ditemukan"*), kita bisa melempar error buatan memakai `RAISE EXCEPTION USING ERRCODE = ...`. Gunakan kode 5 karakter yang diawali huruf `P` (misalnya `'P3001'`, `'P3201'`) agar tidak bentrok dengan kode bawaan PostgreSQL.
+### D. Membuat Exception Kustom (`RAISE EXCEPTION USING ERRCODE = ...`)
+
+Untuk aturan bisnis buatan sendiri (misal *"Prodi tidak ditemukan"* atau *"Mahasiswa belum punya nilai"*), kita bisa melempar error secara sengaja:
+
+```text
+RAISE EXCEPTION USING
+    ERRCODE = 'P3001',
+    MESSAGE = 'Pesan errornya';
+```
+*(Gunakan 5 karakter huruf/angka diawali huruf `'P'`, misal `'P3001'`, agar tidak bentrok dengan kode bawaan PostgreSQL.)*
 
 ```sql
 DO $$
@@ -169,24 +282,26 @@ EXCEPTION
 END $$;
 ```
 
+**Expected Output:**
+```text
+NOTICE:  Tertangkap custom exception [P3001]: Prodi dengan ID 999 tidak ditemukan
+DO
+```
+
 ---
 
 ## 4. Hands-On Latihan — Rekap Studi (Komposit + Cursor + Custom Exception)
 
 **Tugas:**
-1. Gunakan tipe komposit `kampus.rekap_studi(nrp, total_sks, ipk)`.
-2. Siapkan blok anonim dengan input `p_nrp` (coba dengan `'23001'` lalu coba lagi dengan `'99999'`), variabel `v_out rekap_studi`, dan cursor berparameter `c_n(x text)`.
-3. Buka cursor dan lakukan **`FETCH` pertama**. Jika kosong (`NOT FOUND`), tutup cursor lalu lempar exception kustom `SQLSTATE 'P3201'` dengan pesan `'Belum ada nilai...'`.
-4. Jika ada data, lanjutkan loop `FETCH` baris per baris untuk menghitung `total_sks` dan bobot nilai `v_wsum := v_wsum + (v_n * v_sks)`.
-5. Hitung IPK skala 0..4: `ROUND(4 * v_wsum / (100 * v_out.total_sks), 2)`.
-6. Tangkap `'P3201'` di blok `EXCEPTION` dan tampilkan pesan yang ramah.
-
-### Solusi Referensi
+1. Gunakan tipe komposit `rekap_studi(nrp, total_sks, ipk)`.
+2. Buka cursor berparameter `c_n(x text)` dan lakukan **`FETCH` pertama**.
+3. Jika hasil `FETCH` pertama kosong (`NOT FOUND`), **tutup cursor** lalu lempar custom exception `SQLSTATE 'P3201'`.
+4. Jika ada data, loop `FETCH` selanjutnya untuk mengakumulasi `total_sks` dan bobot nilai `v_wsum`, lalu hitung IPK skala 0..4: `ROUND((4 * v_wsum) / (100 * total_sks), 2)`.
 
 ```sql
 DO $$
 DECLARE
-    p_nrp   text := '23001'; -- Ubah jadi '99999' untuk menguji error P3201
+    p_nrp   text := '23001'; -- Coba ubah jadi '99999' untuk memicu P3201
     v_out   rekap_studi;
     v_mk    text;
     v_sks   int;
@@ -216,7 +331,8 @@ BEGIN
             MESSAGE = format('Belum ada nilai untuk NRP %s', p_nrp);
     END IF;
 
-    -- Proses baris pertama dan seterusnya
+    -- Perhatikan posisi FETCH di dalam loop:
+    -- Baris pertama sudah ada di (v_mk, v_sks, v_n), jadi diproses dulu di awal loop!
     LOOP
         v_out.total_sks := v_out.total_sks + v_sks;
         v_wsum := v_wsum + (v_n * v_sks);
@@ -235,3 +351,19 @@ EXCEPTION
         RAISE NOTICE 'Info Akademik: %', SQLERRM;
 END $$;
 ```
+
+**Expected Output:**
+- Untuk `p_nrp := '23001'`:
+  ```text
+  NOTICE:  Rekap Studi -> NRP: 23001, Total SKS: 12, IPK: 3.13
+  DO
+  ```
+- Jika `p_nrp := '99999'`:
+  ```text
+  NOTICE:  Info Akademik: Belum ada nilai untuk NRP 99999
+  DO
+  ```
+
+### Pertanyaan Cek Pemahaman
+1. Mengapa di latihan di atas `FETCH c_n INTO ...` ditaruh di **akhir** badan `LOOP` (berbeda dengan contoh bagian 2 yang menaruh `FETCH` di **awal** badan `LOOP`)? Apa yang terjadi jika kamu menaruh `FETCH` di awal padahal sebelum `LOOP` sudah ada `FETCH` pertama?
+2. Jika suatu saat kita tidak perlu melempar error khusus saat data kosong dan hanya ingin menampilkan IPK seluruh 50.000 mahasiswa, manakah yang lebih cepat: Cursor baris-per-baris atau query `GROUP BY` set-based? Jelaskan alasannya!
