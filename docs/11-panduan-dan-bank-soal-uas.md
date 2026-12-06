@@ -57,7 +57,7 @@ Gunakan struktur 4 poin berikut agar dosen langsung melihat bahwa kamu paham kon
 ## 3. Daftar 15 Red Flag Query (Langsung Terlihat di Kertas)
 
 | No | Pola Red Flag di SQL | Masalah Utama | Arah Perbaikan |
-| :-: | :--- | :--- | :--- |
+| :---: | :--- | :--- | :--- |
 | 1 | `WHERE EXTRACT(YEAR FROM tgl) = 2026` | Non-SARGable (fungsi di kolom) | `WHERE tgl >= '2026-01-01' AND tgl < '2027-01-01'` |
 | 2 | `WHERE lower(nama) = 'budi'` *(hanya ada B-Tree `nama`)* | B-Tree biasa terabaikan | Buat Expression Index `ON tbl(lower(nama))` |
 | 3 | `WHERE nama ILIKE '%moko%'` | Wildcard di depan gagal pakai B-Tree | Gunakan `GIN` Trigram (`pg_trgm` / `gin_trgm_ops`) |
